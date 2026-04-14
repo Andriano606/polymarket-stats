@@ -1,0 +1,20 @@
+# SolidQueue recurring tasks — uses Fugit for schedule parsing.
+# Fugit supports natural language: "every 5 seconds", "every minute", "every hour at minute 12", etc.
+# The dispatcher polls every 1 second (see config/queue.yml), so sub-minute schedules are supported.
+
+development:
+  fetch_btc_rate:
+    class: FetchBtcRateJob
+    queue: btc_rates
+    schedule: every 1 hour
+
+test: {}
+
+production:
+  fetch_btc_rate:
+    class: FetchBtcRateJob
+    queue: btc_rates
+    schedule: every 1 hour
+  clear_solid_queue_finished_jobs:
+    command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
+    schedule: every hour at minute 12

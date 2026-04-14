@@ -1,0 +1,49 @@
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  host: <%= ENV.fetch("DB_HOST", "localhost") %>
+  port: <%= ENV.fetch("DB_PORT", 5434) %>
+  username: <%= ENV.fetch("DB_USERNAME", "polymarket") %>
+  password: <%= ENV.fetch("DB_PASSWORD", "polymarket_secret") %>
+
+development:
+  primary: &primary_development
+    <<: *default
+    database: polymarket_stats_development
+  cache:
+    <<: *primary_development
+    database: polymarket_stats_development
+    migrations_paths: db/cache_migrate
+  queue:
+    <<: *primary_development
+    database: polymarket_stats_development
+    migrations_paths: db/queue_migrate
+
+test:
+  primary: &primary_test
+    <<: *default
+    database: polymarket_stats_test
+  cache:
+    <<: *primary_test
+    database: polymarket_stats_test
+    migrations_paths: db/cache_migrate
+  queue:
+    <<: *primary_test
+    database: polymarket_stats_test
+    migrations_paths: db/queue_migrate
+
+production:
+  primary: &primary_production
+    <<: *default
+    database: polymarket_stats_production
+    username: <%= ENV.fetch("DB_USERNAME", "polymarket") %>
+    password: <%= ENV["DB_PASSWORD"] %>
+  cache:
+    <<: *primary_production
+    database: polymarket_stats_production
+    migrations_paths: db/cache_migrate
+  queue:
+    <<: *primary_production
+    database: polymarket_stats_production
+    migrations_paths: db/queue_migrate
