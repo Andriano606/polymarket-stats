@@ -40,6 +40,11 @@ module PolymarketStats
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+    
+    # Disable Mission Control Auth (development)
+    config.mission_control.jobs.http_basic_auth_enabled = false
+
+
 
     # Background job adapter
     config.active_job.queue_adapter = :solid_queue
