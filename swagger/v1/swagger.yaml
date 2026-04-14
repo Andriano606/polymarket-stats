@@ -28,6 +28,116 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+  "/api/v1/polymarket/markets":
+    get:
+      summary: List Polymarket markets with filtering
+      tags:
+      - Polymarket Markets
+      operationId: listPolymarketMarkets
+      description: |
+        Returns a paginated list of active Polymarket markets.
+        Apply filters to surface "safe bet" opportunities — markets where
+        the Yes outcome price is near 1.0 (high certainty) combined with
+        strong liquidity.
+
+        Probability values are on a 0–1 scale (e.g. `0.90` = 90%).
+        Liquidity and volume are in USDC.
+      parameters:
+      - name: page
+        in: query
+        required: false
+        description: 'Page number (default: 1)'
+        example: 1
+        schema:
+          type: integer
+      - name: limit
+        in: query
+        required: false
+        description: 'Items per page (default: 25, max: 100)'
+        example: 25
+        schema:
+          type: integer
+      - name: min_probability
+        in: query
+        schema:
+          type: number
+          format: float
+        required: false
+        description: Minimum Yes-outcome probability (0–1). E.g. `0.90` returns only
+          markets with ≥90% Yes probability.
+        example: 0.9
+      - name: max_probability
+        in: query
+        schema:
+          type: number
+          format: float
+        required: false
+        description: Maximum Yes-outcome probability (0–1). Combined with min_probability
+          to target a specific probability range.
+        example: 0.99
+      - name: min_liquidity
+        in: query
+        schema:
+          type: number
+          format: float
+        required: false
+        description: Minimum total liquidity in USDC.
+        example: 1000.0
+      - name: min_volume
+        in: query
+        schema:
+          type: number
+          format: float
+        required: false
+        description: Minimum total traded volume in USDC.
+        example: 5000.0
+      - name: ends_within_hours
+        in: query
+        schema:
+          type: number
+          format: float
+        required: false
+        description: Return only markets whose parent event ends within the next N
+          hours.
+        example: 48
+      - name: end_before
+        in: query
+        format: date-time
+        required: false
+        description: Return only markets whose parent event ends before this ISO 8601
+          datetime.
+        example: '2025-12-31T23:59:59Z'
+        schema:
+          type: string
+      - name: sort_by
+        in: query
+        required: false
+        description: "Sort field. One of: `liquidity` (default), `volume`, `end_date`.:\n
+          * `liquidity` \n * `volume` \n * `end_date` \n "
+        enum:
+        - liquidity
+        - volume
+        - end_date
+        example: liquidity
+        schema:
+          type: string
+      - name: sort_order
+        in: query
+        required: false
+        description: 'Sort direction. One of: `asc`, `desc` (default).'
+        enum:
+        - asc
+        - desc
+        example: desc
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Empty result when no markets match filters
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PolymarketMarketsResponse"
 components:
   schemas:
     BtcRateAttributes:
@@ -84,6 +194,137 @@ components:
           example: No BTC rate data available yet
       required:
       - error
+    PolymarketEventSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          example: '0xabc123'
+          description: Polymarket event ID
+        title:
+          type: string
+          example: Will X happen before 2025?
+        description:
+          type: string
+          nullable: true
+          example: Market resolves YES if X occurs before Jan 1 2025
+        end_date:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2025-01-01T00:00:00Z'
+        slug:
+          type: string
+          nullable: true
+          example: will-x-happen
+      required:
+      - id
+      - title
+    PolymarketMarketItem:
+      type: object
+      properties:
+        id:
+          type: string
+          example: '0xdef456'
+          description: Polymarket market condition ID
+        question:
+          type: string
+          example: Will X happen?
+        slug:
+          type: string
+          nullable: true
+          example: will-x-happen-market
+        condition_id:
+          type: string
+          nullable: true
+          example: 0xabc...
+        outcomes:
+          type: array
+          items:
+            type: string
+          example:
+          - 'Yes'
+          - 'No'
+        outcome_prices:
+          type: array
+          items: {}
+          example:
+          - '0.96'
+          - '0.04'
+          description: Probability prices for each outcome (0–1 scale). May be strings
+            (e.g. "0.96") or objects in some markets.
+        liquidity:
+          type: string
+          nullable: true
+          example: '15234.50'
+          description: Total liquidity in USDC
+        volume:
+          type: string
+          nullable: true
+          example: '98450.00'
+          description: Total traded volume in USDC
+        active:
+          type: boolean
+          example: true
+        closed:
+          type: boolean
+          example: false
+        event:
+          "$ref": "#/components/schemas/PolymarketEventSummary"
+      required:
+      - id
+      - question
+      - outcomes
+      - outcome_prices
+      - active
+      - closed
+      - event
+    PagyMeta:
+      type: object
+      properties:
+        total:
+          type: integer
+          example: 342
+          description: Total number of records matching the filters
+        page:
+          type: integer
+          example: 1
+          description: Current page number
+        limit:
+          type: integer
+          example: 25
+          description: Items returned per page
+        pages:
+          type: integer
+          example: 14
+          description: Total number of pages
+        next:
+          type: integer
+          nullable: true
+          example: 2
+          description: Next page number, null on last page
+        prev:
+          type: integer
+          nullable: true
+          example:
+          description: Previous page number, null on first page
+      required:
+      - total
+      - page
+      - limit
+      - pages
+    PolymarketMarketsResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            "$ref": "#/components/schemas/PolymarketMarketItem"
+        meta:
+          "$ref": "#/components/schemas/PagyMeta"
+      required:
+      - data
+      - meta
 servers:
 - url: http://localhost:3000
   description: Development server

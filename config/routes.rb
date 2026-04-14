@@ -6,13 +6,18 @@ Rails.application.routes.draw do
   mount Rswag::Ui::Engine,  at: "/api-docs"
   mount Rswag::Api::Engine, at: "/api-docs"
 
-  # BTC Rates API
   namespace :api do
     namespace :v1 do
+      # BTC Rates
       resources :btc_rates, only: [] do
         collection do
           get :latest
         end
+      end
+
+      # Polymarket Markets
+      namespace :polymarket do
+        resources :markets, only: [:index]
       end
     end
   end

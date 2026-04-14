@@ -3,7 +3,7 @@ default: &default
     - polling_interval: 1
       batch_size: 500
   workers:
-    - queues: [ btc_rates, default ]
+    - queues: [ btc_rates, polymarket, default ]
       threads: 3
       processes: 1
       polling_interval: 0.5

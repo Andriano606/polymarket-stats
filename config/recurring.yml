@@ -7,6 +7,14 @@ development:
     class: FetchBtcRateJob
     queue: btc_rates
     schedule: every 1 hour
+  polymarket_sync:
+    class: PolymarketSyncJob
+    queue: polymarket
+    schedule: every 5 minutes
+  polymarket_price_update:
+    class: PolymarketPriceUpdateJob
+    queue: polymarket
+    schedule: every 2 minutes
 
 test: {}
 
@@ -15,6 +23,14 @@ production:
     class: FetchBtcRateJob
     queue: btc_rates
     schedule: every 1 hour
+  polymarket_sync:
+    class: PolymarketSyncJob
+    queue: polymarket
+    schedule: every 5 minutes
+  polymarket_price_update:
+    class: PolymarketPriceUpdateJob
+    queue: polymarket
+    schedule: every 2 minutes
   clear_solid_queue_finished_jobs:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12

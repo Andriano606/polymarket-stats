@@ -31,6 +31,9 @@ gem "faraday-net_http"
 gem "rswag-api"
 gem "rswag-ui"
 
+# Pagination
+gem "pagy"
+
 # Reduces boot times through caching; required in config/boot.rb
 gem "bootsnap", require: false
 
