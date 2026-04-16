@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_04_14_230650) do
+ActiveRecord::Schema[8.1].define(version: 2026_04_15_000002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -39,6 +39,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_14_230650) do
   end
 
   create_table "polymarket_markets", force: :cascade do |t|
+    t.boolean "accepting_orders", default: false, null: false
     t.boolean "active", default: false
     t.jsonb "clob_token_ids", default: []
     t.boolean "closed", default: false
@@ -50,12 +51,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_04_14_230650) do
     t.bigint "polymarket_event_id", null: false
     t.string "polymarket_id", null: false
     t.string "question"
+    t.boolean "restricted", default: false, null: false
     t.string "slug"
     t.datetime "updated_at", null: false
     t.decimal "volume", precision: 20, scale: 2
     t.index "(((outcome_prices ->> 0))::numeric)", name: "index_polymarket_markets_on_first_price", where: "((jsonb_typeof((outcome_prices -> 0)) = 'string'::text) AND ((outcome_prices ->> 0) ~ '^[0-9]*\\.?[0-9]+$'::text))"
+    t.index ["active", "closed", "accepting_orders", "restricted"], name: "index_polymarket_markets_on_trading_status"
     t.index ["active", "closed"], name: "index_polymarket_markets_on_active_and_closed"
     t.index ["liquidity"], name: "index_polymarket_markets_on_liquidity"
+    t.index ["outcome_prices"], name: "index_polymarket_markets_on_outcome_prices_gin", using: :gin
     t.index ["polymarket_event_id"], name: "index_polymarket_markets_on_polymarket_event_id"
     t.index ["polymarket_id"], name: "index_polymarket_markets_on_polymarket_id", unique: true
     t.index ["volume"], name: "index_polymarket_markets_on_volume"

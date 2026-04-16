@@ -30,6 +30,17 @@ module Polymarket
       post_json(clob_conn, "/prices", body)
     end
 
+    # Fetches a single market's metadata from the CLOB API, including
+    # acceptingOrders and restricted status.
+    #
+    # @param condition_id [String]
+    # @return [Hash] market object, or {} if the request fails
+    def get_market(condition_id)
+      get(clob_conn, "/markets/#{condition_id}")
+    rescue Polymarket::ApiError
+      {}
+    end
+
     private
 
     def gamma_conn

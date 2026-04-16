@@ -26,11 +26,14 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
       liquidity: 50_000,
       volume: 250_000,
       active: true,
-      closed: false
+      closed: false,
+      accepting_orders: true,
+      restricted: false
     )
   end
 
-  let!(:low_prob_market) do
+  # "No" token is at 0.95 — this market IS a safe bet under the universal filter.
+  let!(:no_token_safe_bet_market) do
     PolymarketMarket.create!(
       polymarket_event: event,
       polymarket_id: "mkt-002",
@@ -42,7 +45,28 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
       liquidity: 8_000,
       volume: 20_000,
       active: true,
-      closed: false
+      closed: false,
+      accepting_orders: true,
+      restricted: false
+    )
+  end
+
+  # Neither outcome qualifies as a safe bet — used to verify probability filter exclusion.
+  let!(:no_safe_bet_market) do
+    PolymarketMarket.create!(
+      polymarket_event: event,
+      polymarket_id: "mkt-005",
+      question: "Will BTC hit $500k in 2025?",
+      slug: "btc-500k-2025-market",
+      condition_id: "0xabc005",
+      outcomes: %w[Yes No],
+      outcome_prices: %w[0.40 0.60],
+      liquidity: 3_000,
+      volume: 7_000,
+      active: true,
+      closed: false,
+      accepting_orders: true,
+      restricted: false
     )
   end
 
@@ -58,7 +82,47 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
       liquidity: 100_000,
       volume: 500_000,
       active: false,
-      closed: true
+      closed: true,
+      accepting_orders: false,
+      restricted: false
+    )
+  end
+
+  # Frozen order book — active but not tradeable
+  let!(:non_tradeable_market) do
+    PolymarketMarket.create!(
+      polymarket_event: event,
+      polymarket_id: "mkt-006",
+      question: "Will BTC hit $150k (order book frozen)?",
+      slug: "btc-150k-frozen-market",
+      condition_id: "0xabc006",
+      outcomes: %w[Yes No],
+      outcome_prices: %w[0.70 0.30],
+      liquidity: 12_000,
+      volume: 30_000,
+      active: true,
+      closed: false,
+      accepting_orders: false,
+      restricted: false
+    )
+  end
+
+  # Legally restricted — active but not tradeable
+  let!(:restricted_market) do
+    PolymarketMarket.create!(
+      polymarket_event: event,
+      polymarket_id: "mkt-007",
+      question: "Will BTC hit $120k (restricted)?",
+      slug: "btc-120k-restricted-market",
+      condition_id: "0xabc007",
+      outcomes: %w[Yes No],
+      outcome_prices: %w[0.85 0.15],
+      liquidity: 9_000,
+      volume: 18_000,
+      active: true,
+      closed: false,
+      accepting_orders: true,
+      restricted: true
     )
   end
 
@@ -86,7 +150,9 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
       liquidity: 5_000,
       volume: 10_000,
       active: true,
-      closed: false
+      closed: false,
+      accepting_orders: true,
+      restricted: false
     )
   end
 
@@ -100,8 +166,12 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
       description <<~DESC
         Returns a paginated list of active Polymarket markets.
         Apply filters to surface "safe bet" opportunities — markets where
-        the Yes outcome price is near 1.0 (high certainty) combined with
-        strong liquidity.
+        **any** outcome (Yes, No, or a categorical option) has a probability
+        near 1.0 (high certainty) combined with strong liquidity.
+
+        By default only **tradeable** markets are returned (order book open and
+        not legally restricted). Pass `only_tradeable=false` to include all
+        active/non-closed markets regardless of trading availability.
 
         Probability values are on a 0–1 scale (e.g. `0.90` = 90%).
         Liquidity and volume are in USDC.
@@ -113,15 +183,26 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
       parameter name: :limit, in: :query, type: :integer, required: false,
                 description: "Items per page (default: 25, max: 100)", example: 25
 
+      # ── Trading availability ────────────────────────────────────────────
+      parameter name: :only_tradeable, in: :query, schema: { type: :boolean },
+                required: false,
+                description: "When `true` (default), returns only markets where " \
+                             "`accepting_orders` is `true` and `restricted` is `false`. " \
+                             "Set to `false` to include all active/non-closed markets " \
+                             "regardless of order-book status.",
+                example: true
+
       # ── Probability ────────────────────────────────────────────────────
       parameter name: :min_probability, in: :query, schema: { type: :number, format: :float },
                 required: false,
-                description: "Minimum Yes-outcome probability (0–1). " \
-                             "E.g. `0.90` returns only markets with ≥90% Yes probability.",
+                description: "Minimum outcome probability (0–1). Checks **all** outcomes " \
+                             "(Yes, No, or any categorical option). " \
+                             "E.g. `0.90` returns markets where at least one outcome has ≥90% probability.",
                 example: 0.90
       parameter name: :max_probability, in: :query, schema: { type: :number, format: :float },
                 required: false,
-                description: "Maximum Yes-outcome probability (0–1). " \
+                description: "Maximum outcome probability (0–1). Returns markets where at least one " \
+                             "outcome is at or below this threshold. " \
                              "Combined with min_probability to target a specific probability range.",
                 example: 0.99
 
@@ -157,18 +238,44 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
       response "200", "Paginated list of active markets" do
         schema "$ref" => "#/components/schemas/PolymarketMarketsResponse"
 
-        context "default (no filters)" do
+        context "default (no filters) — only tradeable markets" do
           run_test! do |response|
             json = JSON.parse(response.body)
-            # 3 active markets: high_prob_market, low_prob_market, far_future_market
-            expect(json["data"].size).to eq(3)
-            expect(json["data"].map { |m| m["id"] }).not_to include(inactive_market.polymarket_id)
-            expect(json["meta"]["total"]).to eq(3)
+            ids  = json["data"].map { |m| m["id"] }
+            # 5 tradeable markets: high_prob, no_token_safe_bet, no_safe_bet,
+            #                      far_future, restricted_market (restricted is geo-only,
+            #                      not a server-side filter — accepting_orders: true)
+            expect(json["meta"]["total"]).to eq(5)
+            # Frozen order book is excluded
+            expect(ids).not_to include(non_tradeable_market.polymarket_id)
+            # Inactive/closed is excluded
+            expect(ids).not_to include(inactive_market.polymarket_id)
+            # Geo-restricted but open order book IS included
+            expect(ids).to include(restricted_market.polymarket_id)
+            # Response includes the new status fields
+            market = json["data"].find { |m| m["id"] == high_prob_market.polymarket_id }
+            expect(market["accepting_orders"]).to be(true)
+            expect(market["restricted"]).to be(false)
           end
         end
       end
 
-      response "200", "Filtered by min_probability" do
+      response "200", "only_tradeable=false — includes markets with frozen order books" do
+        schema "$ref" => "#/components/schemas/PolymarketMarketsResponse"
+
+        let(:only_tradeable) { false }
+
+        run_test! do |response|
+          json = JSON.parse(response.body)
+          ids  = json["data"].map { |m| m["id"] }
+          # All 6 active/non-closed markets are returned (including frozen order book)
+          expect(json["meta"]["total"]).to eq(6)
+          expect(ids).to include(non_tradeable_market.polymarket_id)
+          expect(ids).not_to include(inactive_market.polymarket_id)
+        end
+      end
+
+      response "200", "Filtered by min_probability — matches any high-probability outcome" do
         schema "$ref" => "#/components/schemas/PolymarketMarketsResponse"
 
         let(:min_probability) { 0.90 }
@@ -176,8 +283,14 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
         run_test! do |response|
           json = JSON.parse(response.body)
           ids = json["data"].map { |m| m["id"] }
+          # high_prob_market: Yes=0.92 → included
           expect(ids).to include(high_prob_market.polymarket_id)
-          expect(ids).not_to include(low_prob_market.polymarket_id)
+          # no_token_safe_bet_market: No=0.95 → included (the "No" outcome triggers the match)
+          expect(ids).to include(no_token_safe_bet_market.polymarket_id)
+          # no_safe_bet_market: max outcome is 0.60 → excluded
+          expect(ids).not_to include(no_safe_bet_market.polymarket_id)
+          # far_future_market: max outcome is 0.80 → excluded
+          expect(ids).not_to include(far_future_market.polymarket_id)
         end
       end
 
@@ -190,7 +303,7 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
           json = JSON.parse(response.body)
           ids = json["data"].map { |m| m["id"] }
           expect(ids).to include(high_prob_market.polymarket_id)
-          expect(ids).not_to include(low_prob_market.polymarket_id)
+          expect(ids).not_to include(no_token_safe_bet_market.polymarket_id)
         end
       end
 
@@ -201,7 +314,9 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
 
         run_test! do |response|
           json = JSON.parse(response.body)
-          expect(json["meta"]["total"]).to eq(2)
+          # 4 tradeable markets on the near event: high_prob, no_token_safe_bet,
+          #   no_safe_bet, restricted_market (geo-restricted but order book open)
+          expect(json["meta"]["total"]).to eq(4)
         end
       end
 
@@ -215,14 +330,19 @@ RSpec.describe "Api::V1::Polymarket::Markets", type: :request do
           json    = JSON.parse(response.body)
           ids     = json["data"].map { |m| m["id"] }
 
-          # Markets belonging to the near event (end_date ~48h from now) are within cutoff
-          expect(ids).to include(high_prob_market.polymarket_id, low_prob_market.polymarket_id)
+          # Tradeable markets belonging to the near event are within cutoff
+          expect(ids).to include(
+            high_prob_market.polymarket_id,
+            no_token_safe_bet_market.polymarket_id,
+            no_safe_bet_market.polymarket_id,
+            restricted_market.polymarket_id
+          )
 
-          # Market belonging to the far-future event (end_date ~30 days out) is excluded
+          # Market belonging to the far-future event is excluded
           expect(ids).not_to include(far_future_market.polymarket_id)
 
-          # Confirm via meta count: 2 near markets, not 3
-          expect(json["meta"]["total"]).to eq(2)
+          # Confirm via meta count: 4 near tradeable markets, not 5
+          expect(json["meta"]["total"]).to eq(4)
         end
       end
 

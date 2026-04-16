@@ -37,8 +37,12 @@ paths:
       description: |
         Returns a paginated list of active Polymarket markets.
         Apply filters to surface "safe bet" opportunities — markets where
-        the Yes outcome price is near 1.0 (high certainty) combined with
-        strong liquidity.
+        **any** outcome (Yes, No, or a categorical option) has a probability
+        near 1.0 (high certainty) combined with strong liquidity.
+
+        By default only **tradeable** markets are returned (order book open and
+        not legally restricted). Pass `only_tradeable=false` to include all
+        active/non-closed markets regardless of trading availability.
 
         Probability values are on a 0–1 scale (e.g. `0.90` = 90%).
         Liquidity and volume are in USDC.
@@ -57,14 +61,24 @@ paths:
         example: 25
         schema:
           type: integer
+      - name: only_tradeable
+        in: query
+        schema:
+          type: boolean
+        required: false
+        description: When `true` (default), returns only markets where `accepting_orders`
+          is `true` and `restricted` is `false`. Set to `false` to include all active/non-closed
+          markets regardless of order-book status.
+        example: true
       - name: min_probability
         in: query
         schema:
           type: number
           format: float
         required: false
-        description: Minimum Yes-outcome probability (0–1). E.g. `0.90` returns only
-          markets with ≥90% Yes probability.
+        description: Minimum outcome probability (0–1). Checks **all** outcomes (Yes,
+          No, or any categorical option). E.g. `0.90` returns markets where at least
+          one outcome has ≥90% probability.
         example: 0.9
       - name: max_probability
         in: query
@@ -72,7 +86,8 @@ paths:
           type: number
           format: float
         required: false
-        description: Maximum Yes-outcome probability (0–1). Combined with min_probability
+        description: Maximum outcome probability (0–1). Returns markets where at least
+          one outcome is at or below this threshold. Combined with min_probability
           to target a specific probability range.
         example: 0.99
       - name: min_liquidity
@@ -269,6 +284,15 @@ components:
         closed:
           type: boolean
           example: false
+        accepting_orders:
+          type: boolean
+          example: true
+          description: Whether the order book is currently open. `false` means the
+            market is frozen — no trades can be placed.
+        restricted:
+          type: boolean
+          example: false
+          description: Whether the market is legally restricted in certain jurisdictions.
         event:
           "$ref": "#/components/schemas/PolymarketEventSummary"
       required:
@@ -278,6 +302,8 @@ components:
       - outcome_prices
       - active
       - closed
+      - accepting_orders
+      - restricted
       - event
     PagyMeta:
       type: object

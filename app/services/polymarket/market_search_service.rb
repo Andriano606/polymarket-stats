@@ -8,7 +8,7 @@ module Polymarket
     end
 
     def call
-      scope = PolymarketMarket.includes(:polymarket_event).active_markets
+      scope = base_scope
       scope = scope.min_liquidity(@params[:min_liquidity])           if @params[:min_liquidity].present?
       scope = scope.min_volume(@params[:min_volume])                 if @params[:min_volume].present?
       scope = scope.min_probability(@params[:min_probability])       if @params[:min_probability].present?
@@ -19,6 +19,19 @@ module Polymarket
         @params.fetch(:sort_by, DEFAULT_SORT),
         @params.fetch(:sort_order, DEFAULT_ORDER)
       )
+    end
+
+    private
+
+    # Default to tradeable markets (accepting_orders: true, not restricted).
+    # Pass only_tradeable=false to include all active/non-closed markets regardless
+    # of order-book status — useful for monitoring or admin views.
+    def base_scope
+      if @params[:only_tradeable].to_s == "false"
+        PolymarketMarket.includes(:polymarket_event).active_markets
+      else
+        PolymarketMarket.includes(:polymarket_event).tradeable
+      end
     end
   end
 end

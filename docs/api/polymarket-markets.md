@@ -1,7 +1,7 @@
 # GET /api/v1/polymarket/markets
 
 Returns a paginated list of **active, non-closed** Polymarket markets.  
-Use the filter parameters to surface "safe bet" opportunities — markets where the Yes-outcome probability is near certainty combined with strong liquidity.
+Use the filter parameters to surface "safe bet" opportunities — markets where **any** outcome (Yes, No, or a categorical option) has a probability near certainty combined with strong liquidity.
 
 ---
 
@@ -26,26 +26,37 @@ GET http://localhost:3000/api/v1/polymarket/markets
 
 ### Probability
 
-Filters on the **first outcome price** (`outcome_prices[0]`), which represents the **Yes** probability on a **0–1 scale** (e.g. `0.96` = 96%).
+Filters on **any element** of the `outcome_prices` array on a **0–1 scale** (e.g. `0.96` = 96%). A market matches if **at least one** of its outcomes satisfies the threshold — the triggering outcome may be at any index (Yes, No, or any categorical option).
 
-> Only markets where the first outcome price is stored as a plain decimal string are matched. Markets that store prices as objects (e.g. `{"SELL": "0.86"}`) are automatically excluded from probability filtering.
+> Only outcomes stored as plain decimal strings are evaluated. Prices stored as objects (e.g. `{"SELL": "0.86"}`) are automatically skipped during filtering.
 
-| Parameter         | Type  | Description                                             | Example  |
-|-------------------|-------|---------------------------------------------------------|----------|
-| `min_probability` | float | Return markets where Yes probability is **≥ this value** | `0.90`  |
-| `max_probability` | float | Return markets where Yes probability is **≤ this value** | `0.99`  |
+| Parameter         | Type  | Description                                                        | Example |
+|-------------------|-------|--------------------------------------------------------------------|---------|
+| `min_probability` | float | Return markets where **any** outcome probability is **≥ this value** | `0.90` |
+| `max_probability` | float | Return markets where **any** outcome probability is **≤ this value** | `0.99` |
 
 **Common patterns:**
 
 ```
-# High-confidence Yes outcomes (90–99%)
+# Any outcome at 90–99% certainty (catches both high-Yes and high-No safe bets)
 min_probability=0.90&max_probability=0.99
 
-# Near-certain No (Yes price very low)
-max_probability=0.10
+# At least one outcome is highly uncertain (spread markets)
+max_probability=0.60
 
-# Bracket around a tight range
+# Tight certainty band on any outcome
 min_probability=0.95&max_probability=0.97
+```
+
+**Identifying which outcome triggered the match:**  
+The full `outcomes` and `outcome_prices` arrays are always returned in the response. Zip them together to find the high-probability outcome:
+
+```js
+market.outcomes.forEach((label, i) => {
+  if (parseFloat(market.outcome_prices[i]) >= 0.90) {
+    console.log(`Safe bet: "${label}" at ${market.outcome_prices[i]}`);
+  }
+});
 ```
 
 ---
@@ -108,6 +119,25 @@ Both parameters filter on the **parent event's `end_date`**. They can be used in
         "end_date": "2025-12-31T23:59:59Z",
         "slug": "btc-100k-2025"
       }
+    },
+    {
+      "id": "0xghi789",
+      "question": "Will BTC exceed $200k in 2025?",
+      "slug": "btc-200k-2025-market",
+      "condition_id": "0xdef...",
+      "outcomes": ["Yes", "No"],
+      "outcome_prices": ["0.04", "0.96"],
+      "liquidity": "8200.00",
+      "volume": "31000.00",
+      "active": true,
+      "closed": false,
+      "event": {
+        "id": "0xabc123",
+        "title": "Will BTC exceed $200k in 2025?",
+        "description": "Resolves YES if BTC closes above $200,000 on any day in 2025.",
+        "end_date": "2025-12-31T23:59:59Z",
+        "slug": "btc-200k-2025"
+      }
     }
   ],
   "meta": {
@@ -130,7 +160,7 @@ Both parameters filter on the **parent event's `end_date`**. They can be used in
 | `slug`           | string / null   | URL-friendly identifier                                                     |
 | `condition_id`   | string / null   | On-chain condition ID                                                       |
 | `outcomes`       | string[]        | Outcome labels, e.g. `["Yes", "No"]`                                       |
-| `outcome_prices` | array           | Probability per outcome (0–1). Index 0 = Yes. May be strings or objects.   |
+| `outcome_prices` | array           | Probability per outcome (0–1), parallel to `outcomes`. May be strings or objects. Use both arrays together to identify which outcome is the safe bet. |
 | `liquidity`      | string / null   | Total liquidity in USDC (decimal string to avoid float precision loss)      |
 | `volume`         | string / null   | Total traded volume in USDC (decimal string)                                |
 | `active`         | boolean         | Always `true` (inactive markets are excluded by default)                   |
@@ -174,11 +204,11 @@ sort_by=liquidity&\
 sort_order=desc"
 ```
 
-### Near-certain No outcomes with volume
+### Safe bets on any outcome (including "No") with volume
 
 ```bash
 curl "http://localhost:3000/api/v1/polymarket/markets?\
-max_probability=0.05&\
+min_probability=0.96&\
 min_volume=5000&\
 sort_by=volume&\
 sort_order=desc"

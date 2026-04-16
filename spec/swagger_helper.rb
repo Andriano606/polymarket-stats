@@ -87,11 +87,20 @@ RSpec.configure do |config|
                                 description: "Total liquidity in USDC" },
               volume:         { type: :string, nullable: true, example: "98450.00",
                                 description: "Total traded volume in USDC" },
-              active:         { type: :boolean, example: true },
-              closed:         { type: :boolean, example: false },
+              active:           { type: :boolean, example: true },
+              closed:           { type: :boolean, example: false },
+              accepting_orders: {
+                type: :boolean, example: true,
+                description: "Whether the order book is currently open. " \
+                             "`false` means the market is frozen — no trades can be placed."
+              },
+              restricted: {
+                type: :boolean, example: false,
+                description: "Whether the market is legally restricted in certain jurisdictions."
+              },
               event:          { "$ref" => "#/components/schemas/PolymarketEventSummary" }
             },
-            required: %w[id question outcomes outcome_prices active closed event]
+            required: %w[id question outcomes outcome_prices active closed accepting_orders restricted event]
           },
 
           PagyMeta: {

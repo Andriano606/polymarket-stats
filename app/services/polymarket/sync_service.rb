@@ -73,10 +73,12 @@ module Polymarket
             clob_token_ids:      parse_json_array(m["clobTokenIds"]),
             liquidity:           m["liquidity"],
             volume:              m["volume"],
-            active:              m["active"],
-            closed:              m["closed"],
-            created_at:          now,
-            updated_at:          now
+            active:            m["active"],
+            closed:            m["closed"],
+            accepting_orders:  m["acceptingOrders"] == true,
+            restricted:        m["restricted"] == true,
+            created_at:        now,
+            updated_at:        now
           }
         end
       end
@@ -87,7 +89,7 @@ module Polymarket
         market_records.uniq { |r| r[:polymarket_id] },
         unique_by: :polymarket_id,
         update_only: %i[polymarket_event_id question condition_id slug outcomes outcome_prices
-                        clob_token_ids liquidity volume active closed]
+                        clob_token_ids liquidity volume active closed accepting_orders restricted]
       )
     end
 

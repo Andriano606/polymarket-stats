@@ -4,18 +4,49 @@ class PolymarketMarket < ApplicationRecord
   # Default filter: only active, non-closed markets
   scope :active_markets, -> { where(active: true, closed: false) }
 
+  # Tradeable: active, non-closed, order book open.
+  # `restricted` is geographic metadata from the Gamma API (reflects the caller's IP region,
+  # not a global market property) so it is excluded from this server-side filter.
+  # The frontend can use the `restricted` field in the response for client-side display.
+  scope :tradeable, -> { where(active: true, closed: false, accepting_orders: true) }
+
   # Liquidity / volume thresholds
   scope :min_liquidity, ->(val) { where("liquidity >= ?", val) }
   scope :min_volume,    ->(val) { where("volume >= ?", val) }
 
-  # Probability filters via the first outcome price (the "Yes" price).
-  # Only applies to rows where outcome_prices[0] is a plain string (not an object or null).
-  # Two chained where clauses avoid confusion with the `?` regex quantifier.
-  PRICE_IS_STRING = "jsonb_typeof(outcome_prices->0) = 'string'"
-  PRICE_CAST      = "CAST(outcome_prices->>0 AS decimal)"
+  # Universal probability scopes — check ANY element in the outcome_prices array,
+  # not just the first ("Yes") token. This surfaces safe bets on "No" outcomes or
+  # any categorical option.
+  #
+  # Handles two storage formats produced by the sync/price-updater pipeline:
+  #   Plain string:  ["0.92", "0.08"]           (from Gamma API initial sync)
+  #   SELL object:   [{"SELL":"0.92"}, ...]     (from CLOB price updater)
+  #
+  # A LATERAL subquery extracts the scalar price string from either format,
+  # then the outer WHERE applies the regex guard and decimal comparison.
+  # Regex uses [.] not \. so ActiveRecord doesn't treat ? as a bind placeholder.
+  PRICE_EXTRACT_SQL = <<~SQL.squish
+    EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements(outcome_prices) AS raw(elem),
+           LATERAL (
+             SELECT CASE
+               WHEN jsonb_typeof(raw.elem) = 'string' THEN raw.elem #>> '{}'
+               ELSE raw.elem ->> 'SELL'
+             END AS price
+           ) AS parsed
+      WHERE parsed.price ~ '^[0-9]*[.][0-9]+$|^[0-9]+$'
+  SQL
 
-  scope :min_probability, ->(val) { where(PRICE_IS_STRING).where("#{PRICE_CAST} >= ?", val) }
-  scope :max_probability, ->(val) { where(PRICE_IS_STRING).where("#{PRICE_CAST} <= ?", val) }
+  EXISTS_ABOVE = ->(val) { ["#{PRICE_EXTRACT_SQL} AND CAST(parsed.price AS decimal) >= ?)", val] }
+  EXISTS_BELOW = ->(val) { ["#{PRICE_EXTRACT_SQL} AND CAST(parsed.price AS decimal) <= ?)", val] }
+
+  scope :with_probability_above, ->(val) { where(*EXISTS_ABOVE.call(val)) }
+  scope :with_probability_below, ->(val) { where(*EXISTS_BELOW.call(val)) }
+
+  # Aliases — preserve the existing API surface used by MarketSearchService and callers.
+  scope :min_probability, ->(val) { with_probability_above(val) }
+  scope :max_probability, ->(val) { with_probability_below(val) }
 
   # Time-to-maturity filters — require joining the parent event
   scope :ends_within_hours, ->(n) {
